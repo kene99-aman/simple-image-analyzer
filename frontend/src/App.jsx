@@ -35,15 +35,50 @@ function App() {
         body: formData
       })
 
-      if (!response.ok) {
-        throw new Error('Image processing failed')
-      }
+      if (!response.ok) throw new Error()
 
       const imageBlob = await response.blob()
-      setResult(URL.createObjectURL(imageBlob))
+      setResult({
+        type: 'processed',
+        image: URL.createObjectURL(imageBlob)
+      })
 
-    } catch (error) {
-      alert('Error connecting to FastAPI. Check your backend.')
+    } catch {
+      alert('Image processing failed!')
+    }
+
+    setLoading(false)
+  }
+
+  async function detectObjects() {
+    if (!file) {
+      alert('Please select an image first!')
+      return
+    }
+
+    const formData = new FormData()
+    formData.append('file', file)
+
+    setLoading(true)
+
+    try {
+      const response = await fetch('http://127.0.0.1:8000/detect', {
+        method: 'POST',
+        body: formData
+      })
+
+      if (!response.ok) throw new Error()
+
+      const data = await response.json()
+
+      setResult({
+        type: 'detection',
+        image: `data:image/jpeg;base64,${data.image}`,
+        detections: data.detections
+      })
+
+    } catch {
+      alert('Object detection failed!')
     }
 
     setLoading(false)
@@ -52,9 +87,13 @@ function App() {
   return (
     <div className="container">
       <h1>Simple Image Analyzer</h1>
-      <p>Select an image and choose an operation.</p>
+      <p>Upload, process and detect objects in your images.</p>
 
-      <input type="file" accept="image/*" onChange={handleImage} />
+      <input
+        type="file"
+        accept="image/*"
+        onChange={handleImage}
+      />
 
       {preview && (
         <div>
@@ -77,15 +116,40 @@ function App() {
         Blur
       </button>
 
-      {loading && <p>Processing image...</p>}
+      <h3>AI Object Detection</h3>
+
+      <button onClick={detectObjects} disabled={loading}>
+        {loading ? 'Analyzing...' : 'Detect Objects with YOLO'}
+      </button>
 
       {result && (
         <div>
-          <h3>Processed Image</h3>
-          <img src={result} alt="Processed" width="300" />
-          <br />
-          <a href={result} download="processed-image.jpg">
-            Download Processed Image
+          <h3>
+            {result.type === 'detection'
+              ? 'YOLO Detection Results'
+              : 'Processed Image'}
+          </h3>
+
+          <img src={result.image} alt="Result" width="400" />
+
+          {result.type === 'detection' && (
+            <div>
+              <h3>Detected Objects</h3>
+
+              {result.detections.length > 0 ? (
+                result.detections.map((item, index) => (
+                  <p key={index}>
+                    {item.object} — {item.confidence}% confidence
+                  </p>
+                ))
+              ) : (
+                <p>No objects detected.</p>
+              )}
+            </div>
+          )}
+
+          <a href={result.image} download="analyzed-image.jpg">
+            Download Result
           </a>
         </div>
       )}

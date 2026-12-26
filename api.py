@@ -1,3 +1,6 @@
+from ultralytics import YOLO
+import base64
+
 from fastapi import FastAPI, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -6,7 +9,7 @@ import numpy as np
 import io
 
 app = FastAPI()
-
+model = YOLO("yolov8n.pt")
 # Allow React to connect to FastAPI
 app.add_middleware(
     CORSMiddleware,
@@ -74,3 +77,48 @@ async def process_image(
         io.BytesIO(encoded_image.tobytes()),
         media_type="image/jpeg"
     )
+@app.post("/detect")
+async def detect_objects(file: UploadFile = File(...)):
+
+    contents = await file.read()
+
+    image_array = np.frombuffer(contents, np.uint8)
+
+    image = cv2.imdecode(image_array, cv2.IMREAD_COLOR)
+
+    if image is None:
+        return {"error": "Invalid image"}
+
+    # Detect objects
+    results = model.predict(image, device="cpu", conf=0.25)
+
+    # Draw bounding boxes
+    annotated_image = results[0].plot()
+
+    # Collect detected objects
+    detections = []
+
+    for box in results[0].boxes:
+        class_id = int(box.cls[0])
+        confidence = float(box.conf[0])
+
+        detections.append({
+            "object": model.names[class_id],
+            "confidence": round(confidence * 100, 2)
+        })
+
+    # Convert processed image to Base64
+    success, encoded_image = cv2.imencode(".jpg", annotated_image)
+
+    if not success:
+        return {"error": "Could not process image"}
+
+    image_base64 = base64.b64encode(
+        encoded_image.tobytes()
+    ).decode("utf-8")
+
+    return {
+        "message": "Object detection successful",
+        "detections": detections,
+        "image": image_base64
+    }
